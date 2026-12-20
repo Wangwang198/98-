@@ -148,6 +148,7 @@ html,body { width:100%; height:100%; overflow:hidden; background:#0b0e1a;
 
 /* ---------- 虚拟按键 ---------- */
 #touchUI { position:absolute; inset:0; z-index:20; pointer-events:none; }
+#touchUI.intro-hide { visibility:hidden; }
 .tc-side { position:absolute; bottom:14px; bottom:calc(14px + env(safe-area-inset-bottom)); display:flex;
   flex-direction:column; gap:10px; pointer-events:none; }
 .tc-left { left:14px; } .tc-right { right:14px; bottom:96px; }
