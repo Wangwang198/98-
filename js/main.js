@@ -83,6 +83,8 @@ SD.state = 'boot';
         SD.state = 'menu';
         SD.UI.show('menu');
         SD.AudioMan.music('menu');
+        // 国共对峙彩蛋：提前加载毛笔字体与两张人物图（失败不影响游戏）
+        try { SD.Intro.preloadFont(); setTimeout(SD.Intro.load, 1800); } catch (e) {}
         // 新版本公告关闭后会记住，避免每次刷新网页反复弹出。
         try {
           if (!localStorage.getItem('sd_update_antiwar_four_maps_20261024')) SD.UI.showModal('updateNotice');

@@ -18,7 +18,11 @@ SD.Game = class {
     this.ai = cfg.mode === 'single' ? new SD.AI(this.players[1], cfg.diff) : null;
 
     this.t = 0;
-    this.phase = 'count';          // count | fight | over
+    this.phase = 'count';          // intro | count | fight | over
+    // 彩蛋：一方戴国军头盔、另一方戴共产党军帽 → 国共对峙开场动画（任何地图都会触发）
+    this.intro = null; this.faceoff = null;
+    const redSide = (SD.Intro && SD.Intro.detect) ? SD.Intro.detect(cfg) : 0;
+    if (redSide) { this.intro = new SD.Intro(this, redSide); this.phase = 'intro'; this.faceoffSide = redSide; }
     this.countT = 3.4;
     this.overT = 0; this.winner = null;
     this.freezeT = 0;              // hit-stop
@@ -68,6 +72,7 @@ SD.Game = class {
     if (SD.input._pausePressed) {
       SD.input._pausePressed = false;
       if (this.phase === 'fight' || this.phase === 'count') this.paused = !this.paused;
+      else if (this.phase === 'intro' && this.intro) this.intro.skip();       // 开场动画：P / Esc 跳过
     }
     if (this.paused) {
       // 暂停时只画一帧静态 + 提示
@@ -84,6 +89,15 @@ SD.Game = class {
 
     // 云朵
     for (const c of this.clouds) { c.x += c.v * dt; if (c.x > SD.W + 120) c.x = -120; }
+
+    if (this.phase === 'intro') {
+      this.intro.update(rdt);
+      if (this.intro.done) {            // 动画结束：人物留在各自一侧（淡色背景），进入 3-2-1 倒计时
+        this.faceoff = { redSide: this.faceoffSide };
+        this.phase = 'count'; this.countT = 3.4;
+      }
+      return;
+    }
 
     if (this.phase === 'count') {
       this.countT -= rdt;
@@ -271,6 +285,13 @@ SD.Game = class {
       }
     }
 
+    // 开场彩蛋之后：毛泽东 / 蒋介石 以低不透明度立在各自一侧（在角色之后、平台之前）
+    if (this.faceoff && this.phase !== 'intro') SD.Intro.drawDecor(ctx, this);
+
+    // 开场动画期间只显示（压暗的）地图，动画尾声才露出角色与 HUD
+    const introHide = this.phase === 'intro' && this.intro && !this.intro.revealScene;
+    if (introHide) { this.intro.draw(ctx); ctx.restore(); return; }
+
     // 武器掉落气泡
     for (const d of this.drops) {
       const dy = d.y + Math.sin(d.t * 0.05) * 10;
@@ -310,9 +331,15 @@ SD.Game = class {
       const k = Math.max(0, p.hp / p.maxHp);
       ctx.fillStyle = '#46e05a';
       if (k > 0) { this.rr(ctx, bx, by, bw * k, bh, 3); ctx.fill(); }
-      // 枪械：拉栓进度条（拉栓完才能开火）
-      if (p.weapon.gun && p.boltT > 0) {
-        const bp = Math.max(0, 1 - p.boltT / (p.weapon.bolt || 2.5));   // 冲锋枪连发期间 boltT 略大于间隔，进度取 0
+      // 枪械：拉栓/间隔进度条；冲锋枪=剩余弹药条（换弹时变成换弹进度）
+      if (p.weapon.gun && p.weapon.gunType === 'smg') {
+        const reloading = p.reloadT > 0, mag = p.weapon.mag || 30;
+        const bp = reloading ? 1 - p.reloadT / (p.weapon.reload || 2.4) : p.ammo / mag;
+        ctx.fillStyle = 'rgba(0,0,0,.45)'; this.rr(ctx, bx - 2, by + 12, bw + 4, 8, 3); ctx.fill();
+        ctx.fillStyle = reloading ? '#7ad9ff' : (p.ammo / mag < 0.2 ? '#ff6a4e' : '#ffcf5a');
+        if (bp > 0) { this.rr(ctx, bx, by + 14, bw * bp, 4, 2); ctx.fill(); }
+      } else if (p.weapon.gun && p.boltT > 0) {
+        const bp = Math.max(0, 1 - p.boltT / (p.weapon.bolt || 2.5));
         ctx.fillStyle = 'rgba(0,0,0,.45)'; this.rr(ctx, bx - 2, by + 12, bw + 4, 8, 3); ctx.fill();
         ctx.fillStyle = '#ffcf5a'; this.rr(ctx, bx, by + 14, bw * bp, 4, 2); ctx.fill();
       }
@@ -329,6 +356,9 @@ SD.Game = class {
       ctx.fillRect(-20, -20, SD.W + 40, SD.H + 40);
       ctx.globalAlpha = 1;
     }
+
+    // 开场动画（尾声阶段叠在已露出的战场之上）
+    if (this.phase === 'intro' && this.intro) this.intro.draw(ctx);
 
     // 倒计时
     if (this.phase === 'count') {
@@ -527,7 +557,9 @@ SD.Game = class {
     ctx.font = '700 15px "Microsoft YaHei",sans-serif';
     ctx.textAlign = right ? 'right' : 'left';
     let cdTxt = p.skillCd > 0 ? p.weapon.skill.name + ' ' + p.skillCd.toFixed(1) + 's' : p.weapon.skill.name + ' ✓';
-    if (gunUser) {
+    if (gunUser && p.weapon.gunType === 'smg') {
+      cdTxt = p.reloadT > 0 ? '换弹中 ' + p.reloadT.toFixed(1) + 's' : '弹药 ' + p.ammo + ' / ' + (p.weapon.mag || 30);
+    } else if (gunUser) {
       const cn = p.weapon.cycName || '拉栓', left = Math.min(p.boltT, p.weapon.bolt || 2.5);
       cdTxt = p.boltT > 0 ? (cn === '拉栓' ? '拉栓中 ' : cn + ' ') + left.toFixed(1) + 's' : '已上膛 ✓';
     }
@@ -576,7 +608,9 @@ SD.Game = class {
 
     // ---- 小招（大圆，冷却扫过）----
     const maxCd = p.weapon.skill.cd * (1 - (p.hmod.cdr || 0));
-    const ck = gun ? (p.boltT > 0 ? Math.max(0, 1 - p.boltT / (p.weapon.bolt || 2.5)) : 1)
+    const smgU = gun && p.weapon.gunType === 'smg';
+    const ck = smgU ? (p.reloadT > 0 ? 1 - p.reloadT / (p.weapon.reload || 2.4) : p.ammo / (p.weapon.mag || 30))
+      : gun ? (p.boltT > 0 ? Math.max(0, 1 - p.boltT / (p.weapon.bolt || 2.5)) : 1)
       : (p.skillCd > 0 ? 1 - p.skillCd / maxCd : 1);
     ctx.fillStyle = 'rgba(15,20,45,.75)';
     ctx.beginPath(); ctx.arc(sx, 560, 46, 0, 6.29); ctx.fill();
@@ -596,7 +630,8 @@ SD.Game = class {
     else { ctx.font = '26px sans-serif'; ctx.fillText(p.weapon.icon, sx, 552); }
     ctx.font = '700 13px "Microsoft YaHei",sans-serif';
     ctx.fillStyle = '#fff';
-    if (gun) ctx.fillText(ck >= 1 ? '已上膛' : (p.weapon.cycName || '拉栓') + ' ' + Math.min(p.boltT, p.weapon.bolt || 2.5).toFixed(1), sx, 580);
+    if (smgU) ctx.fillText(p.reloadT > 0 ? '换弹 ' + p.reloadT.toFixed(1) : p.ammo + '/' + (p.weapon.mag || 30), sx, 580);
+    else if (gun) ctx.fillText(ck >= 1 ? '已上膛' : (p.weapon.cycName || '拉栓') + ' ' + Math.min(p.boltT, p.weapon.bolt || 2.5).toFixed(1), sx, 580);
     else ctx.fillText(ck >= 1 ? p.weapon.skill.name : p.skillCd.toFixed(1), sx, 580);
     if (!gun) {
     ctx.fillStyle = 'rgba(255,255,255,.9)';

@@ -48,6 +48,8 @@ SD.Player = class {
     this.boltT = 0; this.recoilT = 0; this.muzzleT = 0; this._bo = false; this._bc = false;   // 换枪=满膛待发
     this.burstLeft = 0; this.burstT = 0; this.burstIdx = 0;
     this.windT = -1; this.aimWarn = false; this.aimRemain = 99; this._lockAim = null;
+    // 冲锋枪：弹夹 / 换弹 / 射击间隔 / 越扫越散的 bloom（换枪 = 满弹夹）
+    this.ammo = this.weapon.mag || 0; this.reloadT = 0; this.fireCd = 0; this.bloom = 0; this.fireBuf = 0; this.aiPauseT = 0;
   }
   setHelmet(id) { this.helmet = SD.HELMETS[id] || SD.HELMETS.none; }
 
@@ -97,6 +99,8 @@ SD.Player = class {
     this.landSquash = Math.max(0, this.landSquash - dt);
     this.blinkGhost = Math.max(0, this.blinkGhost - dt);
     this.invulnT = Math.max(0, this.invulnT - dt);
+    this._lightT = Math.max(0, (this._lightT || 0) - dt);
+    this.age = (this.age || 0) + dt;
     this.buffT = Math.max(0, this.buffT - dt);
     // 大招 15 秒自动充能
     this.energy = Math.min(100, this.energy + dt * (100 / 15) * (1 + (this.hmod.eregen || 0)));
@@ -285,7 +289,7 @@ SD.Player = class {
   /* ================= 枪械：步枪 / 手枪 / 冲锋枪 =================
    *  rifle  栓动步枪：开一枪 → 拉栓 bolt(2.5) 秒 → 才能再开火
    *  pistol 手枪：    开一枪 → 间隔 bolt(1.5) 秒 → 才能再开火
-   *  smg    冲锋枪：  一次开火连发 burst(3) 发（总伤害 = dmg）→ 连发结束后间隔 bolt(2.5) 秒
+   *  smg    冲锋枪：  按住开火键全自动连射（两发间隔 fireGap 秒，每发伤害 dmg），弹夹 mag 发打光后才换弹 reload 秒
    *  玩家按开火键射击；AI 在射程内自动射击（开火前有 wind 秒的红色瞄准预警，最后 lock 秒锁定方向，可起跳躲避） */
   gunSpec() { return SD.Gear.SPEC[this.weapon.id] || SD.Gear.SPEC.zhongzheng; }
 
@@ -340,7 +344,8 @@ SD.Player = class {
   updateGun(dt, game, foe, frozen, input) {
     const w = this.weapon, B = w.bolt || 2.5, type = w.gunType || 'rifle';
     const WIND = w.wind || 0.5, LOCK = w.lock || 0.22;
-    // 玩家开火是单次按键触发；消费输入，避免按住按键自动连射。
+    if (type === 'smg') { this.updateSMG(dt, game, foe, frozen, input); return; }
+    // 步枪/手枪：玩家开火是单次按键触发；消费输入，避免按住按键自动连射。
     const requestedFire = !this.isAI && input && input.firePressed ? true : false;
     if (input && !this.isAI) input.firePressed = 0;
     this.recoilT = Math.max(0, this.recoilT - dt);
@@ -397,7 +402,7 @@ SD.Player = class {
       if (foe && !foe.dead) {
         const spec = this.gunSpec(), { chest } = this.joints(), fc = foe.joints().chest;
         const px = chest.x + this.facing * spec.hx, py = chest.y + spec.hy;
-        target = Math.max(-0.5, Math.min(0.5, Math.atan2(fc.y - py, Math.abs(fc.x - px))));
+        target = Math.max(-0.8, Math.min(0.8, Math.atan2(fc.y - py, Math.abs(fc.x - px))));
       }
       this.aim += (target - this.aim) * Math.min(1, dt * 12);
     }
@@ -409,42 +414,146 @@ SD.Player = class {
     }
   }
 
-  /* 开火：打出第一发，并启动间隔计时（冲锋枪的间隔从最后一发算起） */
+  /* ================= 冲锋枪：全自动 + 弹夹 + 换弹 ================= */
+  updateSMG(dt, game, foe, frozen, input) {
+    const w = this.weapon, MAG = w.mag || 30, RL = w.reload || 2.4;
+    const WIND = w.wind || 0.4, LOCK = w.lock || 0.18;
+    const acc = SD.GUN_ACC.smg;
+    const tapped = !this.isAI && input && input.firePressed ? true : false;
+    const held = !this.isAI && input && input._fireHeld ? true : false;     // 按住 = 连射
+    if (input && !this.isAI) input.firePressed = 0;
+    if (tapped) this.fireBuf = 0.2;                                          // 轻点一下也保证打出一发
+    this.fireBuf = Math.max(0, this.fireBuf - dt);
+    this.recoilT = Math.max(0, this.recoilT - dt);
+    this.muzzleT = Math.max(0, this.muzzleT - dt);
+    this.fireCd = Math.max(0, this.fireCd - dt);
+    this.bloom = Math.max(0, this.bloom - acc.bloomRec * dt);
+
+    // ---- 换弹：弹夹打空后自动开始；退弹匣"咔" → 插新弹匣"哒" → 拉机柄"嗒" ----
+    if (this.reloadT > 0) {
+      this.reloadT = Math.max(0, this.reloadT - dt);
+      const el = RL - this.reloadT;
+      if (!this._bo && el >= 0.3) { this._bo = true; SD.AudioMan.play('mag_out', { vol: 0.55 }); this.dropMag(); }
+      if (!this._bc && el >= RL - 0.8) { this._bc = true; SD.AudioMan.play('mag_in', { vol: 0.6 }); }
+      if (this.reloadT <= 0) {
+        this.ammo = MAG; this._bo = this._bc = false;
+        SD.AudioMan.play('bolt_close', { vol: 0.5 }); this.fireCd = 0.15;
+      }
+    } else if (this.ammo <= 0) this.startReload();
+    const reloading = this.reloadT > 0;
+
+    // ---- AI：进入射程先瞄准 WIND 秒（红色预警线），然后点射 5~13 发，停顿后再来；打空自动换弹 ----
+    const diff = game.ai ? game.ai.diff : 1;
+    let inRange = false;
+    if (this.isAI && foe && !foe.dead && this.dashT <= 0) {
+      const dx = Math.abs(foe.x - this.x), dy = Math.abs(foe.y - this.y);
+      inRange = dx < 500 && dx > 70 && dy < 130;
+    }
+    let remain = 99;
+    if (this.isAI) {
+      this.aiPauseT = Math.max(0, this.aiPauseT - dt);
+      if (frozen || reloading) { this.burstLeft = 0; this.windT = -1; }
+      if (this.burstLeft > 0 && !inRange) { this.burstLeft = 0; this.aiPauseT = 0.4; }
+      if (!reloading && !frozen && this.burstLeft <= 0 && this.aiPauseT <= 0 && inRange) {
+        this.windT = this.windT < 0 ? WIND : this.windT - dt;
+        remain = this.windT;
+        if (this.windT <= 0) {
+          this.burstLeft = Math.min(this.ammo, 5 + ((Math.random() * (diff >= 2 ? 9 : 7)) | 0));
+          this.windT = -1; remain = 99;
+        }
+      } else if (!inRange) this.windT = -1;
+      this.aimRemain = remain;
+      this.aimWarn = this.windT >= 0 && this.burstLeft <= 0 && remain <= WIND;
+    } else { this.aimWarn = false; this.aimRemain = 99; }
+    const locked = this.aimWarn && remain <= LOCK;
+
+    // ---- 瞄准：枪口平滑指向对手胸口；AI 开火前最后 LOCK 秒锁定方向（可起跳躲避）；换弹时枪口压低 ----
+    if (locked) {
+      if (this._lockAim == null) this._lockAim = this.aim;
+      this.aim = this._lockAim;
+    } else {
+      this._lockAim = null;
+      let target = -0.1;
+      if (reloading) target = 0.55;
+      else if (foe && !foe.dead) {
+        const spec = this.gunSpec(), { chest } = this.joints(), fc = foe.joints().chest;
+        const px = chest.x + this.facing * spec.hx, py = chest.y + spec.hy;
+        target = Math.max(-0.8, Math.min(0.8, Math.atan2(fc.y - py, Math.abs(fc.x - px))));
+      }
+      this.aim += (target - this.aim) * Math.min(1, dt * ((this.isAI && this.burstLeft > 0) ? 6 : 12));
+    }
+
+    // ---- 开火 ----
+    if (!frozen && !reloading && this.ammo > 0 && this.fireCd <= 0 && foe && !foe.dead && this.dashT <= 0) {
+      if (this.isAI) {
+        if (this.burstLeft > 0) {
+          this.shootOne(game, foe); this.burstLeft--;
+          if (this.burstLeft <= 0) this.aiPauseT = [1.1, 0.8, 0.5][diff] + Math.random() * 0.35;
+        }
+      } else if (held || this.fireBuf > 0) { this.shootOne(game, foe); this.fireBuf = 0; }
+    }
+  }
+
+  startReload() {
+    const w = this.weapon;
+    this.reloadT = w.reload || 2.4; this._bo = false; this._bc = false;
+    this.burstLeft = 0; this.windT = -1; this.aimWarn = false; this._lockAim = null; this.fireBuf = 0;
+    if (this.isAI) this.aiPauseT = Math.max(this.aiPauseT, 0.2);
+    SD.FX.text(this.x, this.y - 170, '换弹', { color: '#ffcf5a', size: 22, life: 40 });
+  }
+
+  dropMag() {                                   // 空弹匣/弹鼓掉落
+    const spec = this.gunSpec(), p = this.gunPose().toWorld(spec.hx + 10, 18);
+    SD.FX.spawn(p.x, p.y, { vx: this.facing * 0.5, vy: -1.2, g: 0.45, life: 50, size: 6, shrink: 0, color: '#3a404c' });
+  }
+
+  /* 开火（步枪 / 手枪）：打出一发，并启动拉栓 / 间隔计时 */
   fireGun(game, foe) {
-    const w = this.weapon, n = w.burst || 1, gap = w.burstGap || 0.09;
-    this.burstIdx = 0;
+    const w = this.weapon;
     this.shootOne(game, foe);
-    this.boltT = (w.bolt || 2.5) + (n - 1) * gap;
+    this.boltT = w.bolt || 2.5;
     this._bo = false; this._bc = false;
     this.windT = -1; this.aimWarn = false; this._lockAim = null;
   }
 
-  /* 射出一发子弹（冲锋枪的三连发会连续调用三次；三发伤害拆成整数，总和 = dmg） */
+  /* 射出一发子弹（直线弹道：无重力、无上跳、无减速；只有按精度表计算出的随机散布）
+   *  - 玩家：瞄准方向 = 枪口 → 对手胸口（不受枪口平滑延迟影响）
+   *  - AI：沿锁定后的枪口方向射出（所以看到红线后起跳能躲开） */
   shootOne(game, foe) {
-    const w = this.weapon, n = w.burst || 1, i = this.burstIdx++;
+    const w = this.weapon, type = w.gunType || 'rifle', smg = type === 'smg';
+    const acc = SD.GUN_ACC[type] || SD.GUN_ACC.rifle;
     const m = this.gunPose().muzzle;
-    // 随机散布：近距离较准，越远越散；连发时枪口逐发上跳
+    let base = this.facing === 1 ? this.aim : Math.PI - this.aim;
+    if (!this.isAI && foe && !foe.dead) {
+      const fc = foe.joints().chest;
+      const v = Math.max(-0.8, Math.min(0.8, Math.atan2(fc.y - m.y, Math.max(8, Math.abs(fc.x - m.x)))));
+      base = this.facing === 1 ? v : Math.PI - v;
+    }
+    // 散布半角：近距离准，越远越散；连射累积 bloom；奔跑 / 空中略差。三角分布，不会出现离谱的飘弹
     const dist = foe ? Math.abs(foe.x - this.x) : 300;
-    const spread = (w.spreadBase != null ? w.spreadBase : 0.10) + dist * (w.spreadK != null ? w.spreadK : 0.0005);
-    let a = m.ang + (Math.random() * 2 - 1) * spread;
-    a += (this.facing === 1 ? -1 : 1) * 0.035 * i;
-    const part = Math.floor(w.dmg / n) + (i < w.dmg % n ? 1 : 0);
+    let h = (w.spreadBase != null ? w.spreadBase : acc.h0) + dist * (w.spreadK != null ? w.spreadK : acc.k) + (smg ? this.bloom : 0);
+    h *= 1 + 0.35 * Math.min(1, Math.abs(this.vx) / 6) + (this.onGround ? 0 : 0.25);
+    const a = base + (Math.random() + Math.random() - 1) * h;
     SD.FX.projectile({
-      x: m.x, y: m.y, vx: Math.cos(a) * w.bulletSpeed, vy: Math.sin(a) * w.bulletSpeed,
-      dmg: part * this.dmgMul, owner: this, type: 'bullet', r: n > 1 ? 4.5 : 5, tl: w.tracer,
+      x: m.x, y: m.y, x0: m.x, vx: Math.cos(a) * w.bulletSpeed, vy: Math.sin(a) * w.bulletSpeed,
+      dmg: w.dmg * this.dmgMul, owner: this, type: 'bullet', r: smg ? 4 : 5, tl: w.tracer || 26, light: smg, fall: acc.falloff,
       color: w.projColor || '#ffe9a8', sfx: w.fx.hitSfx || 'bullethit', knock: w.knock, life: 90,
     });
-    SD.AudioMan.play(w.fx.shot || 'gun_han', { vol: n > 1 ? 0.6 : 0.85 });
-    // 枪口火星 + 白烟（连发时减量，保证流畅）
-    const light = n > 1;
-    SD.FX.burst(m.x, m.y, light ? 4 : 8, { speed: 6, color: ['#fff3c4', '#ffcf60', '#ffffff'], size: light ? 2.8 : 3.5, life: 12, glow: true, vx: this.facing * 3 });
-    SD.FX.burst(m.x + Math.cos(a) * 8, m.y + Math.sin(a) * 8, light ? 2 : 6, { speed: 2, color: ['#eceff3', '#c4cad3'], size: 6, life: 30, g: -0.03, vx: Math.cos(a) * 1.4 });
-    if (w.gunType && w.gunType !== 'rifle') this.ejectCasing();
-    this.muzzleT = 0.07; this.recoilT = light ? 0.09 : 0.2;
-    this.vx -= this.facing * (light ? 0.4 : 1.2);       // 后坐力轻推
-    game.shake(light ? 1.6 : 2.5);
-    if (this.burstIdx < n) { this.burstLeft = n - this.burstIdx; this.burstT = w.burstGap || 0.09; }
-    else this.burstLeft = 0;
+    SD.AudioMan.play(w.fx.shot || 'gun_han', { vol: smg ? 0.42 : 0.85 });
+    // 枪口火星 + 白烟（冲锋枪连射时减量，保证流畅）
+    SD.FX.burst(m.x, m.y, smg ? 3 : 8, { speed: 6, color: ['#fff3c4', '#ffcf60', '#ffffff'], size: smg ? 2.6 : 3.5, life: 10, glow: true, vx: this.facing * 3 });
+    if (!smg || this.burstIdx % 3 === 0) SD.FX.burst(m.x + Math.cos(a) * 8, m.y + Math.sin(a) * 8, smg ? 1 : 6, { speed: 2, color: ['#eceff3', '#c4cad3'], size: 6, life: 28, g: -0.03, vx: Math.cos(a) * 1.4 });
+    if (type !== 'rifle') this.ejectCasing();
+    this.muzzleT = 0.06; this.recoilT = smg ? 0.07 : 0.2;
+    this.vx -= this.facing * (smg ? 0.15 : 1.2);        // 后坐力轻推
+    if (!smg || this.burstIdx % 3 === 0) game.shake(smg ? 1.2 : 2.5);
+    this.burstIdx++;
+    if (smg) {
+      this.ammo = Math.max(0, this.ammo - 1);
+      this.fireCd = w.fireGap || 0.1;
+      this.bloom = Math.min(acc.bloomMax, this.bloom + acc.bloom);
+      if (this.ammo <= 0) { this.burstLeft = 0; if (this.isAI) this.aiPauseT = 0.3; }
+    }
   }
 
   ejectCasing() {
@@ -534,6 +643,29 @@ SD.Player = class {
   takeHit(dmg, from, opt) {
     if (this.dead) return false;
     opt = opt || {};
+    // 轻伤（冲锋枪子弹）：不吃无敌帧、不硬直、不击飞，伤害按小数累计 —— 否则全自动连射会被无敌帧吞掉 / 把人锁死
+    if (opt.light) {
+      if (this.armorT > 0) dmg *= 0.4;
+      dmg *= (1 - (this.hmod.def || 0)) * (1 - (this.hmod.bdef || 0));
+      this.hp -= dmg;
+      this.hurtFlash = Math.max(this.hurtFlash, 0.08);
+      this.energy = Math.min(100, this.energy + 0.4);
+      this.vx += (opt.kx > 0 ? 1 : -1) * 0.45;
+      this._lightAcc = (this._lightAcc || 0) + dmg;
+      if (this._lightT <= 0 && this._lightAcc >= 1) {
+        const shown = Math.floor(this._lightAcc); this._lightAcc -= shown; this._lightT = 0.28;
+        SD.FX.damage(this.x, this.y - 130, shown, false);
+      }
+      if ((this._lightSfxT || 0) < this.age) { this._lightSfxT = this.age + 0.07; SD.AudioMan.play(opt.sfx || 'bullethit', { vol: 0.35 }); }
+      SD.FX.burst(this.x, this.y - 80, 2, { speed: 4, color: ['#ff5a4e', '#ffcf60'], size: 3, life: 14 });
+      if (this.hp <= 0) {
+        this.hp = 0; this.dead = true; this.deadT = 0;
+        this.vx = (opt.kx > 0 ? 1 : -1) * 4;
+        SD.FX.burst(this.x, this.y - 70, 30, { speed: 8, color: [this.color.main, '#ffffff'], size: 5, life: 40 });
+        SD.AudioMan.play('explode', { vol: 0.5 });
+      }
+      return true;
+    }
     // 无敌帧：连打压制会被弹开（组合技段击除外，但伤害衰减）
     if (this.invulnT > 0) {
       if (!opt.combo) return false;
@@ -1112,8 +1244,9 @@ SD.Player = class {
       const gw = tmp.weapon, B = gw.bolt || 2.5, type = gw.gunType || 'rifle', ph = t % (B + 1.8);
       tmp.aim = -0.05;
       if (type === 'smg') {
-        const k = ph % 0.09, shooting = ph < 0.27;
-        tmp.recoilT = shooting ? 0.09 - k : 0; tmp.muzzleT = shooting && k < 0.05 ? 0.07 - k : 0;
+        const gap = gw.fireGap || 0.1, cyc = t % 2.6, shooting = cyc < 1.5, k = cyc % gap;
+        tmp.recoilT = shooting ? Math.max(0, 0.07 - k) : 0; tmp.muzzleT = shooting && k < 0.05 ? 0.06 - k : 0;
+        if (!shooting) tmp.aim = 0.45;                 // 演示换弹：枪口压低
       } else {
         tmp.boltT = type === 'rifle' && ph < B ? B - ph : 0;
         const rmax = 0.2;

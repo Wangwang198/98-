@@ -42,7 +42,7 @@ SD.AI = class {
 
       const lowHp = p.hp < p.maxHp * this.retreatHp;
       const rng = p.weapon.aiRange || p.weapon.range;      // 枪械 AI 保持中远距离
-      if (p.weapon.gun && p.boltT > 0.3 && adx < 230) this.retreatT = Math.max(this.retreatT, 0.3);   // 拉栓时被逼近就拉开距离
+      if (p.weapon.gun && (p.boltT > 0.3 || p.reloadT > 0.3) && adx < 230) this.retreatT = Math.max(this.retreatT, 0.3);   // 拉栓时被逼近就拉开距离
       if (this.busyT > 0 || this.retreatT > 0) {
         // 后摇/受击：拉开身位，不硬刚
         pl[dir === 'right' ? 'left' : 'right'] = true;

@@ -93,6 +93,18 @@ SD.AudioMan = {
       case 'gun_nambu': case 'gun_webley': case 'gun_tt33': case 'gun_c96': case 'gun_1911':
       case 'gun_sten': case 'gun_mp28': case 'gun_ppsh': case 'gun_tommy':
         this.gunShot(name, vol); break;
+      case 'mag_out':  // 按下卡榫、弹匣滑出："咔—唰"
+        this._noiseAt(0, 0.03, 'bandpass', 3200, 6, 0.5 * vol); this._toneAt(0, 'square', 1300, 900, 0.03, 0.08 * vol);
+        this._noiseAt(0.07, 0.1, 'bandpass', 900, 1.5, 0.35 * vol); break;
+      case 'mag_in':   // 新弹匣"哒"地插到位
+        this._noiseAt(0, 0.05, 'bandpass', 1500, 3, 0.55 * vol); this._toneAt(0, 'triangle', 380, 150, 0.08, 0.28 * vol);
+        this._noiseAt(0.06, 0.03, 'bandpass', 3600, 8, 0.4 * vol); break;
+      case 'intro_drum': this.introDrum(vol); break;
+      case 'intro_gong': this.introGong(vol); break;
+      case 'intro_whoosh': this.introWhoosh(vol); break;
+      case 'intro_drone': this.introDrone(vol); break;
+      case 'intro_clash': this.introClash(vol); break;
+      case 'intro_horn': this.introHorn(vol); break;
       case 'bolt_open':  this.boltSound(true, vol); break;
       case 'bolt_close': this.boltSound(false, vol); break;
       case 'bullethit':
@@ -128,12 +140,26 @@ SD.AudioMan = {
     gun_ppsh:   { crack: 3800, crackV: 0.8,  crackD: 0.03,  boom: 650, boomV: 0.6, boomD: 0.14, thump: [175, 75], thumpD: 0.1,  thumpV: 0.32, echo: 0.08, echoV: 0.12, lite: 1 },
     gun_tommy:  { crack: 2400, crackV: 0.8,  crackD: 0.035, boom: 450, boomV: 0.8, boomD: 0.16, thump: [130, 55], thumpD: 0.12, thumpV: 0.45, echo: 0.09, echoV: 0.14, lite: 1 },
   },
+  /* 噪声缓冲缓存：同一时长准备 4 份不同的随机噪声轮流用（衰减包络已烘进去），避免连射时反复分配内存 */
+  _nbuf(dur) {
+    const ctx = this.ctx, key = Math.round(dur * 1000);
+    this._nb = this._nb || {};
+    let pool = this._nb[key];
+    if (!pool || pool.sr !== ctx.sampleRate) {
+      pool = this._nb[key] = { sr: ctx.sampleRate, i: 0, list: [] };
+      const len = Math.max(8, (ctx.sampleRate * dur) | 0);
+      for (let n = 0; n < 4; n++) {
+        const b = ctx.createBuffer(1, len, ctx.sampleRate), d = b.getChannelData(0);
+        for (let i = 0; i < len; i++) { const k = 1 - i / len; d[i] = (Math.random() * 2 - 1) * k * k; }
+        pool.list.push(b);
+      }
+    }
+    pool.i = (pool.i + 1) % pool.list.length;
+    return pool.list[pool.i];
+  },
   _noiseAt(delay, dur, type, freq, q, v) {
     const ctx = this.ctx, t = ctx.currentTime + delay;
-    const len = Math.max(8, (ctx.sampleRate * dur) | 0);
-    const b = ctx.createBuffer(1, len, ctx.sampleRate), d = b.getChannelData(0);
-    for (let i = 0; i < len; i++) { const k = 1 - i / len; d[i] = (Math.random() * 2 - 1) * k * k; }
-    const s = ctx.createBufferSource(); s.buffer = b;
+    const s = ctx.createBufferSource(); s.buffer = this._nbuf(dur);
     const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
     const g = ctx.createGain(); g.gain.value = v;
     s.connect(f).connect(g).connect(ctx.destination); s.start(t);
@@ -154,7 +180,7 @@ SD.AudioMan = {
     this._noiseAt(0.004, P.boomD, 'lowpass', P.boom * 2.2 * r, 0.7, P.boomV * vol);      // ② 砰
     this._toneAt(0, 'sine', P.thump[0] * r, P.thump[1], P.thumpD, P.thumpV * vol);       // ③ 闷响
     if (!P.lite) this._toneAt(0, 'triangle', 700 * r, 120, 0.09, 0.25 * vol);            // 爆燃的"嘭"（手枪/冲锋枪省略）
-    this._noiseAt(P.echo, P.lite ? 0.18 : 0.34, 'lowpass', P.boom * 1.3, 0.6, P.echoV * vol);   // ④ 回声
+    if (!P.lite) this._noiseAt(P.echo, 0.34, 'lowpass', P.boom * 1.3, 0.6, P.echoV * vol);   // ④ 回声（连射的冲锋枪省略，省性能）
     if (!P.lite) this._noiseAt(P.echo * 1.9, 0.4, 'lowpass', P.boom * 0.9, 0.5, P.echoV * 0.5 * vol);
   },
   /* 拉栓：开栓 = "咔—嗒"（柄抬起再后拉）；关栓 = "嗒—咔"（前推再下压锁闭） */
@@ -170,6 +196,69 @@ SD.AudioMan = {
       this._noiseAt(0.1, 0.035, 'bandpass', 3400, 8, 0.5 * vol);
       this._toneAt(0.1, 'square', 1700, 1250, 0.03, 0.08 * vol);
     }
+  },
+
+  /* ---------- 国共对峙开场彩蛋音效（全部合成，不依赖文件）---------- */
+  introDrum(vol) {            // 战鼓："咚"——低频下坠 + 鼓皮噪声
+    this._toneAt(0, 'sine', 150, 46, 0.45, 0.95 * vol);
+    this._toneAt(0, 'triangle', 300, 90, 0.14, 0.35 * vol);
+    this._noiseAt(0, 0.16, 'lowpass', 700, 0.8, 0.55 * vol);
+  },
+  introGong(vol) {            // 铜锣：一组不和谐泛音，长尾
+    const ctx = this.ctx, t = ctx.currentTime;
+    [[196, 0.5, 3.4], [301, 0.34, 3.0], [434, 0.26, 2.4], [583, 0.2, 1.9], [812, 0.12, 1.4], [1130, 0.08, 1.0]].forEach(p => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sine'; o.frequency.setValueAtTime(p[0] * 1.03, t); o.frequency.exponentialRampToValueAtTime(p[0], t + 0.5);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(p[1] * 0.55 * vol, t + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + p[2]);
+      o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + p[2] + 0.05);
+    });
+    this._noiseAt(0, 0.25, 'bandpass', 1800, 0.8, 0.4 * vol);
+  },
+  introWhoosh(vol) {          // 人物扑入画面的"呼——"
+    const ctx = this.ctx, t = ctx.currentTime;
+    const s = ctx.createBufferSource(); s.buffer = this._nbuf(0.7);
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 1.2;
+    f.frequency.setValueAtTime(250, t); f.frequency.exponentialRampToValueAtTime(2600, t + 0.55);
+    const g = ctx.createGain(); g.gain.value = 1.3 * vol;
+    s.connect(f).connect(g).connect(ctx.destination); s.start(t);
+  },
+  introDrone(vol) {           // 低沉的压迫氛围：两个微失谐的低音缓缓涨起再落下
+    const ctx = this.ctx, t = ctx.currentTime, dur = 5.6;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(120, t); lp.frequency.linearRampToValueAtTime(380, t + 3.2);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5 * vol, t + 2.4); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+    [55, 55.9, 82.4].forEach((f, i) => {
+      const o = ctx.createOscillator(); o.type = i === 2 ? 'triangle' : 'sawtooth'; o.frequency.value = f;
+      const og = ctx.createGain(); og.gain.value = i === 2 ? 0.25 : 0.4;
+      o.connect(og).connect(lp); o.start(t); o.stop(t + dur + 0.1);
+    });
+    lp.connect(g).connect(ctx.destination);
+  },
+  introClash(vol) {           // 两股气势撞在一起："铛——"
+    const ctx = this.ctx, t = ctx.currentTime;
+    this._noiseAt(0, 0.3, 'highpass', 2500, 0.8, 0.9 * vol);
+    [1210, 1830, 2760, 3470].forEach((f, i) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'square'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.16 * vol / (1 + i * 0.5), t + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.0006, t + 0.9 - i * 0.12);
+      o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + 1);
+    });
+    this._toneAt(0, 'sine', 120, 38, 0.6, 0.9 * vol);
+    this._noiseAt(0, 0.5, 'lowpass', 500, 0.6, 0.8 * vol);
+  },
+  introHorn(vol) {            // 短促的冲锋号：三个上行的铜管音
+    const ctx = this.ctx, t0 = ctx.currentTime;
+    [[392, 0, 0.16], [392, 0.2, 0.16], [523, 0.4, 0.5]].forEach(n => {
+      const o = ctx.createOscillator(), o2 = ctx.createOscillator(), lp = ctx.createBiquadFilter(), g = ctx.createGain();
+      o.type = 'sawtooth'; o2.type = 'square'; o.frequency.value = n[0]; o2.frequency.value = n[0] * 2.005;
+      lp.type = 'lowpass'; lp.frequency.setValueAtTime(700, t0 + n[1]); lp.frequency.linearRampToValueAtTime(2200, t0 + n[1] + 0.08);
+      g.gain.setValueAtTime(0.0001, t0 + n[1]); g.gain.exponentialRampToValueAtTime(0.28 * vol, t0 + n[1] + 0.03);
+      g.gain.setValueAtTime(0.28 * vol, t0 + n[1] + n[2] - 0.05); g.gain.exponentialRampToValueAtTime(0.0006, t0 + n[1] + n[2] + 0.06);
+      o.connect(lp); o2.connect(lp); lp.connect(g).connect(ctx.destination);
+      o.start(t0 + n[1]); o2.start(t0 + n[1]); o.stop(t0 + n[1] + n[2] + 0.1); o2.stop(t0 + n[1] + n[2] + 0.1);
+    });
   },
 
   /** 播放背景音乐（循环）；文件缺失时静默 */

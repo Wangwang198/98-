@@ -157,11 +157,22 @@ SD.FX = {
           if (pr.hitSet && pr.hitSet.has(pl)) continue;
           if (pl.bodyHit(pr.x, pr.y, pr.r)) {
             const kx = pr.knock != null ? (pr.vx >= 0 ? 1 : -1) * pr.knock : pr.vx * 0.5;
-            pl.takeHit(pr.dmg, pr.owner, { kx, ky: -4, type: pr.type, sfx: pr.sfx || 'hit' });
+            // 射程衰减：手枪弹 / 冲锋枪弹飞得越远越没劲（步枪不衰减）
+            let dmg = pr.dmg;
+            if (pr.fall) {
+              const fl = Math.abs(pr.x - pr.x0);
+              if (fl > pr.fall.start) dmg *= Math.max(pr.fall.min, 1 - (1 - pr.fall.min) * (fl - pr.fall.start) / (pr.fall.end - pr.fall.start));
+            }
+            pl.takeHit(dmg, pr.owner, { kx, ky: -4, type: pr.type, sfx: pr.sfx || 'hit', light: pr.light });
             if (pr.type === 'bullet') {
-              // 中弹反馈：火花 + 轻微顿帧/震屏
-              this.burst(pr.x, pr.y, 7, { speed: 5, color: ['#fff3c4', '#ffcf60', '#ffffff'], size: 3, life: 14, glow: true });
-              game.hitstop(0.04); game.shake(3.5);
+              if (pr.light) {
+                // 冲锋枪连射：只给一点点火星，不顿帧、不震屏（否则 10 发/秒会卡成幻灯片）
+                this.burst(pr.x, pr.y, 2, { speed: 4, color: ['#fff3c4', '#ffcf60'], size: 2.5, life: 10, glow: true });
+              } else {
+                // 中弹反馈：火花 + 轻微顿帧/震屏
+                this.burst(pr.x, pr.y, 7, { speed: 5, color: ['#fff3c4', '#ffcf60', '#ffffff'], size: 3, life: 14, glow: true });
+                game.hitstop(0.04); game.shake(3.5);
+              }
             }
             if (pr.hitSet) pr.hitSet.add(pl); else dead = true;
             if (!pr.pierce) dead = true;
@@ -244,18 +255,16 @@ SD.FX = {
         ctx.beginPath(); ctx.moveTo(18, 0); ctx.lineTo(8, -6); ctx.lineTo(8, 6); ctx.fill();
         ctx.fillStyle = '#ffd23e'; ctx.beginPath(); ctx.arc(-8, 0, 3, 0, 6.29); ctx.fill();
       } else if (pr.type === 'bullet') {
-        // 步枪/手枪/冲锋枪子弹：带拖光的曳光弹（不用 shadowBlur，用两层描边模拟发光，手机上更省）
+        // 步枪/手枪/冲锋枪子弹：一条笔直的细曳光线（沿飞行方向，无彩色光晕），线头是小弹头
         ctx.rotate(Math.atan2(pr.vy, pr.vx));
-        const tl = pr.tl || 34;
+        const tl = pr.tl || 26;
         const tg = ctx.createLinearGradient(-tl, 0, 0, 0);
-        tg.addColorStop(0, 'rgba(255,200,90,0)'); tg.addColorStop(1, 'rgba(255,244,200,.95)');
+        tg.addColorStop(0, 'rgba(255,250,225,0)'); tg.addColorStop(1, 'rgba(255,252,235,.92)');
         ctx.lineCap = 'round';
-        ctx.strokeStyle = 'rgba(255,170,60,.28)'; ctx.lineWidth = 8;
-        ctx.beginPath(); ctx.moveTo(-tl * 0.7, 0); ctx.lineTo(0, 0); ctx.stroke();
-        ctx.strokeStyle = tg; ctx.lineWidth = 4;
+        ctx.strokeStyle = tg; ctx.lineWidth = pr.light ? 2 : 2.6;
         ctx.beginPath(); ctx.moveTo(-tl, 0); ctx.lineTo(0, 0); ctx.stroke();
-        ctx.fillStyle = '#fffbe8';
-        ctx.beginPath(); ctx.ellipse(2, 0, 6.5, 3, 0, 0, 6.29); ctx.fill();
+        ctx.fillStyle = '#fffdf0';
+        ctx.beginPath(); ctx.ellipse(1, 0, pr.light ? 4 : 5, pr.light ? 1.8 : 2.2, 0, 0, 6.29); ctx.fill();
       } else if (pr.type === 'fire') {
         ctx.shadowColor = '#ff7a2e'; ctx.shadowBlur = 20;
         ctx.fillStyle = '#ff9d2e';

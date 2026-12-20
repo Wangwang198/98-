@@ -17,8 +17,8 @@ window.SD = window.SD || {};
  *   枪械的三种类型（gunType）：
  *     rifle  栓动步枪：开一枪后拉栓 bolt=2.5 秒；伤害 10~20
  *     pistol 手枪：    开一枪后间隔 bolt=1.5 秒；伤害 8~15
- *     smg    冲锋枪：  一次开火连发 burst=3 发（间隔 burstGap 秒），dmg 为三发总伤害（30~35），连发结束后间隔 bolt=2.5 秒
- *   其它可调字段：wind/lock（AI 开火前的瞄准预警/锁定秒数）、spreadBase+spreadK*距离（子弹散布，弧度）、aiRange（AI 站位距离）
+ *     smg    冲锋枪：  按住开火键全自动连射（两发间隔 fireGap 秒，dmg 为每发伤害），弹夹 mag 发打光后自动换弹 reload 秒
+ *   其它可调字段：wind/lock（AI 开火前的瞄准预警/锁定秒数）、spreadBase+spreadK*距离（单把武器覆盖 SD.GUN_ACC 精度表）、aiRange（AI 站位距离）
  */
 SD.WEAPON_CATS = ['全部', '剑', '刀', '枪矛', '斧锤', '弓弩', '奇门', '枪械'];
 
@@ -311,60 +311,84 @@ SD.WEAPONS = {
   /* ----- 手枪：伤害 8~15，开枪后间隔 1.5 秒 ----- */
   nambu14: { id:'nambu14', name:'十四年式', icon:'🔫', custom:true, price:200, rarity:1, cat:'枪械', kind:'pistol', gun:true, gunType:'pistol', sub:'手枪',
     dmg:8, range:74, swing:0.2, cd:0, knock:3, speed:1.02, ranged:true, bolt:1.5, bulletSpeed:17, aiRange:250,
-    wind:0.35, lock:0.15, spreadBase:0.13, spreadK:0.0007, projType:'bullet', projColor:'#ffe9a8', cycName:'间隔', tracer:20,
+    wind:0.35, lock:0.15, projType:'bullet', projColor:'#ffe9a8', cycName:'间隔', tracer:20,
     skill:{type:'none', cd:0, name:'无'}, sup:{type:'none', name:'无'},
     desc:'缴获的南部十四年式，扳机护圈大得出奇',
     fx:{ trail:'arrow', color:'#ffe9a8', burst:['#fff3c4','#ffcf60','#ffffff'], sfx:'hit', hitSfx:'bullethit', shot:'gun_nambu' } },
   webley: { id:'webley', name:'韦伯利左轮', icon:'🔫', custom:true, price:300, rarity:2, cat:'枪械', kind:'pistol', gun:true, gunType:'pistol', sub:'手枪',
     dmg:10, range:74, swing:0.2, cd:0, knock:4, speed:1.02, ranged:true, bolt:1.5, bulletSpeed:17, aiRange:250,
-    wind:0.35, lock:0.15, spreadBase:0.13, spreadK:0.0007, projType:'bullet', projColor:'#ffe9a8', cycName:'间隔', tracer:20,
+    wind:0.35, lock:0.15, projType:'bullet', projColor:'#ffe9a8', cycName:'间隔', tracer:20,
     skill:{type:'none', cd:0, name:'无'}, sup:{type:'none', name:'无'},
     desc:'英制转轮手枪，转轮装弹，击锤外露',
     fx:{ trail:'arrow', color:'#ffe9a8', burst:['#fff3c4','#ffcf60','#ffffff'], sfx:'hit', hitSfx:'bullethit', shot:'gun_webley' } },
   tt33: { id:'tt33', name:'TT-33', icon:'🔫', custom:true, price:400, rarity:3, cat:'枪械', kind:'pistol', gun:true, gunType:'pistol', sub:'手枪',
     dmg:12, range:74, swing:0.2, cd:0, knock:4, speed:1.02, ranged:true, bolt:1.5, bulletSpeed:21, aiRange:250,
-    wind:0.35, lock:0.15, spreadBase:0.13, spreadK:0.0007, projType:'bullet', projColor:'#ffe9a8', cycName:'间隔', tracer:20,
+    wind:0.35, lock:0.15, projType:'bullet', projColor:'#ffe9a8', cycName:'间隔', tracer:20,
     skill:{type:'none', cd:0, name:'无'}, sup:{type:'none', name:'无'},
     desc:'苏援的托卡列夫手枪，枪身方正利落',
     fx:{ trail:'arrow', color:'#ffe9a8', burst:['#fff3c4','#ffcf60','#ffffff'], sfx:'hit', hitSfx:'bullethit', shot:'gun_tt33' } },
   c96: { id:'c96', name:'驳壳枪', icon:'🔫', custom:true, price:600, rarity:4, cat:'枪械', kind:'pistol', gun:true, gunType:'pistol', sub:'手枪',
     dmg:14, range:74, swing:0.2, cd:0, knock:5, speed:1.02, ranged:true, bolt:1.5, bulletSpeed:22, aiRange:250,
-    wind:0.35, lock:0.15, spreadBase:0.13, spreadK:0.0007, projType:'bullet', projColor:'#ffe9a8', cycName:'间隔', tracer:20,
+    wind:0.35, lock:0.15, projType:'bullet', projColor:'#ffe9a8', cycName:'间隔', tracer:20,
     skill:{type:'none', cd:0, name:'无'}, sup:{type:'none', name:'无'},
     desc:'毛瑟 C96，俗称盒子炮，长枪管、前置弹仓',
     fx:{ trail:'arrow', color:'#ffe9a8', burst:['#fff3c4','#ffcf60','#ffffff'], sfx:'hit', hitSfx:'bullethit', shot:'gun_c96' } },
   m1911: { id:'m1911', name:'M1911', icon:'🔫', custom:true, price:800, rarity:5, cat:'枪械', kind:'pistol', gun:true, gunType:'pistol', sub:'手枪',
     dmg:15, range:74, swing:0.2, cd:0, knock:6, speed:1.02, ranged:true, bolt:1.5, bulletSpeed:18, aiRange:250,
-    wind:0.35, lock:0.15, spreadBase:0.13, spreadK:0.0007, projType:'bullet', projColor:'#ffe9a8', cycName:'间隔', tracer:20,
+    wind:0.35, lock:0.15, projType:'bullet', projColor:'#ffe9a8', cycName:'间隔', tracer:20,
     skill:{type:'none', cd:0, name:'无'}, sup:{type:'none', name:'无'},
     desc:'美援的柯尔特 M1911，威力最大的手枪',
     fx:{ trail:'arrow', color:'#ffe9a8', burst:['#fff3c4','#ffcf60','#ffffff'], sfx:'hit', hitSfx:'bullethit', shot:'gun_1911' } },
 
-  /* ----- 冲锋枪：每次开火连发 3 发，伤害为三发总和 30~35，连发完毕后间隔 2.5 秒 ----- */
+  /* ----- 冲锋枪：按住开火键全自动连射，打光整个弹夹后才换弹 -----
+   *  弹夹容量（网上查证）：司登 Mk II 32 发；MP28 32 发（另有 20 发）；汤姆逊 M1928 20/30 发弹匣（另有 50 发弹鼓）取 30；PPSh-41 71 发弹鼓。
+   *  射速参考真实周期射速：司登约 500~600 发/分、MP28 约 550~600、汤姆逊 600~725、波波沙约 900+；fireGap=两发间隔秒。
+   *  dmg 为"每发"伤害（原来是 3 发总伤害）；reload 为换弹秒数（侧插弹匣较快，弹鼓最慢）。 */
   sten: { id:'sten', name:'司登', icon:'🔫', custom:true, price:500, rarity:2, cat:'枪械', kind:'smg', gun:true, gunType:'smg', sub:'冲锋枪',
-    dmg:30, burst:3, burstGap:0.09, range:74, swing:0.2, cd:0, knock:3, speed:0.99, ranged:true, bolt:2.5, bulletSpeed:18, aiRange:280,
-    wind:0.5, lock:0.22, spreadBase:0.15, spreadK:0.0006, projType:'bullet', projColor:'#ffe9a8', cycName:'间隔', tracer:22,
+    dmg:2.0, mag:32, reload:2.2, fireGap:0.11, range:74, swing:0.2, cd:0, knock:1, speed:0.99, ranged:true, bolt:2.2, bulletSpeed:18, aiRange:280,
+    wind:0.4, lock:0.18, projType:'bullet', projColor:'#fff3c4', cycName:'换弹', tracer:16,
     skill:{type:'none', cd:0, name:'无'}, sup:{type:'none', name:'无'},
-    desc:'英制司登 Mk II，结构简单，骨架枪托',
+    desc:'英制司登 Mk II，32 发侧插弹匣，结构简单',
     fx:{ trail:'arrow', color:'#ffe9a8', burst:['#fff3c4','#ffcf60','#ffffff'], sfx:'hit', hitSfx:'bullethit', shot:'gun_sten' } },
   mp28: { id:'mp28', name:'伯格曼MP28', icon:'🔫', custom:true, price:700, rarity:3, cat:'枪械', kind:'smg', gun:true, gunType:'smg', sub:'冲锋枪',
-    dmg:32, burst:3, burstGap:0.09, range:74, swing:0.2, cd:0, knock:3, speed:0.99, ranged:true, bolt:2.5, bulletSpeed:20, aiRange:280,
-    wind:0.5, lock:0.22, spreadBase:0.15, spreadK:0.0006, projType:'bullet', projColor:'#ffe9a8', cycName:'间隔', tracer:22,
+    dmg:2.2, mag:32, reload:2.5, fireGap:0.105, range:74, swing:0.2, cd:0, knock:1, speed:0.99, ranged:true, bolt:2.5, bulletSpeed:20, aiRange:280,
+    wind:0.4, lock:0.18, projType:'bullet', projColor:'#fff3c4', cycName:'换弹', tracer:16,
     skill:{type:'none', cd:0, name:'无'}, sup:{type:'none', name:'无'},
-    desc:'德制冲锋枪，枪管套开着一排长槽',
+    desc:'德制冲锋枪，32 发侧插弹匣，枪管套开着一排长槽',
     fx:{ trail:'arrow', color:'#ffe9a8', burst:['#fff3c4','#ffcf60','#ffffff'], sfx:'hit', hitSfx:'bullethit', shot:'gun_mp28' } },
   ppsh: { id:'ppsh', name:'波波沙', icon:'🔫', custom:true, price:900, rarity:4, cat:'枪械', kind:'smg', gun:true, gunType:'smg', sub:'冲锋枪',
-    dmg:34, burst:3, burstGap:0.09, range:74, swing:0.2, cd:0, knock:4, speed:0.99, ranged:true, bolt:2.5, bulletSpeed:21, aiRange:280,
-    wind:0.5, lock:0.22, spreadBase:0.15, spreadK:0.0006, projType:'bullet', projColor:'#ffe9a8', cycName:'间隔', tracer:22,
+    dmg:1.6, mag:71, reload:3.4, fireGap:0.065, range:74, swing:0.2, cd:0, knock:1, speed:0.99, ranged:true, bolt:3.4, bulletSpeed:21, aiRange:280,
+    wind:0.4, lock:0.18, projType:'bullet', projColor:'#fff3c4', cycName:'换弹', tracer:16,
     skill:{type:'none', cd:0, name:'无'}, sup:{type:'none', name:'无'},
-    desc:'苏制 PPSh-41，71 发大弹鼓，火力凶猛',
+    desc:'苏制 PPSh-41，71 发大弹鼓，射速最快，换弹最慢',
     fx:{ trail:'arrow', color:'#ffe9a8', burst:['#fff3c4','#ffcf60','#ffffff'], sfx:'hit', hitSfx:'bullethit', shot:'gun_ppsh' } },
   thompson: { id:'thompson', name:'汤姆逊', icon:'🔫', custom:true, price:1200, rarity:5, cat:'枪械', kind:'smg', gun:true, gunType:'smg', sub:'冲锋枪',
-    dmg:35, burst:3, burstGap:0.09, range:74, swing:0.2, cd:0, knock:5, speed:0.99, ranged:true, bolt:2.5, bulletSpeed:19, aiRange:280,
-    wind:0.5, lock:0.22, spreadBase:0.15, spreadK:0.0006, projType:'bullet', projColor:'#ffe9a8', cycName:'间隔', tracer:22,
+    dmg:2.5, mag:30, reload:2.4, fireGap:0.09, range:74, swing:0.2, cd:0, knock:1, speed:0.99, ranged:true, bolt:2.4, bulletSpeed:19, aiRange:280,
+    wind:0.4, lock:0.18, projType:'bullet', projColor:'#fff3c4', cycName:'换弹', tracer:16,
     skill:{type:'none', cd:0, name:'无'}, sup:{type:'none', name:'无'},
-    desc:'汤姆逊 M1928，芝加哥打字机，国共双方都用过',
+    desc:'汤姆逊 M1928，30 发直弹匣，芝加哥打字机，国共双方都用过',
     fx:{ trail:'arrow', color:'#ffe9a8', burst:['#fff3c4','#ffcf60','#ffffff'], sfx:'hit', hitSfx:'bullethit', shot:'gun_tommy' } },
+};
+
+/* ===== 枪械精度表（散布半角 = h0 + k×距离，三角分布，越近越准、越远越散）=====
+ *  对站定靶的实测命中率（200/350/500px）：步枪约 100/100/75%、手枪约 100/77/42%、冲锋枪连射约 99/72/38%；移动、起跳的目标更难命中。
+ *  冲锋枪连射会累积 bloom（越扫越散），停火后逐渐恢复。可在单把武器里用 spreadBase / spreadK 覆盖。
+ *  falloff：子弹飞出 start 像素后，伤害线性衰减到 min 倍（手枪弹/冲锋枪弹射程短）。 */
+SD.GUN_ACC = {
+  rifle:  { h0: 0.040, k: 0.00050, bloom: 0,     bloomMax: 0,    bloomRec: 0,    falloff: null },
+  pistol: { h0: 0.080, k: 0.00090, bloom: 0,     bloomMax: 0,    bloomRec: 0,    falloff: { start: 450, end: 1000, min: 0.6 } },
+  smg:    { h0: 0.060, k: 0.00090, bloom: 0.014, bloomMax: 0.14, bloomRec: 0.40, falloff: { start: 380, end: 900, min: 0.5 } },
+};
+
+/* ===== 阵营：开场彩蛋用。国军 = 5 种国军头盔/帽；共产党 = 3 种军帽 ===== */
+SD.CAMP_HELMETS = {
+  kmt: ['m35', 'm1', 'brodie', 'kmtcap', 'adrian'],
+  ccp: ['kanglian', 'bajun', 'bajiao'],
+};
+SD.campOfHelmet = function (id) {
+  if (SD.CAMP_HELMETS.kmt.indexOf(id) >= 0) return 'kmt';
+  if (SD.CAMP_HELMETS.ccp.indexOf(id) >= 0) return 'ccp';
+  return null;
 };
 
 SD.HELMETS = {

@@ -289,13 +289,14 @@ SD.UI = {
         btn.classList.add('press');
         if (k === 'skill') SD.input[p].skillPressed = 1;
         else if (k === 'super') SD.input[p].superPressed = 1;
-        else if (k === 'fire') SD.input[p].firePressed = 1;
+        else if (k === 'fire') { SD.input[p].firePressed = 1; SD.input[p]._fireHeld = 1; }   // 按住 = 冲锋枪连射
         else SD.input[p][k] = 1;
       };
       const release = e => {
         e.preventDefault();
         btn.classList.remove('press');
-        if (k !== 'skill' && k !== 'super' && k !== 'fire') SD.input[p][k] = 0;
+        if (k === 'fire') SD.input[p]._fireHeld = 0;
+        else if (k !== 'skill' && k !== 'super') SD.input[p][k] = 0;
       };
       // Pointer Events 新浏览器优先；旧版 Windows/浏览器使用鼠标或触屏事件兜底。
       if (window.PointerEvent) {
@@ -463,8 +464,8 @@ SD.UI = {
           const gt = w.gunType || 'rifle';
           moves = gt === 'rifle' ? `开枪后拉栓${w.bolt}秒 · 无小招/大招`
                 : gt === 'pistol' ? `开枪后间隔${w.bolt}秒 · 无小招/大招`
-                : `一次连发${w.burst}颗 · 连发后间隔${w.bolt}秒 · 无小招/大招`;
-          if (w.burst > 1) dmgTxt = `${w.burst}颗总伤害${w.dmg}`;
+                : `弹夹${w.mag}发 · 按住连射 · 打光换弹${w.reload}秒 · 约${Math.round(60 / w.fireGap)}发/分`;
+          if (gt === 'smg') dmgTxt = `每发伤害${w.dmg}`;
         }
         d.innerHTML = `<div class="pick-icon">${SD.Gear.iconHTML('weapon', w)}</div><div class="pick-name">${w.name}</div>
           <div class="pick-rarity">${'★'.repeat(Math.max(1, w.rarity || 1))} · ${w.cat}${w.sub ? '·' + w.sub : ''}</div>
